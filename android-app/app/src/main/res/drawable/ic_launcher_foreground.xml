@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cubo isométrico: 3 losangos (topo claro, faces média/escura) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Face de cima (lilás claro) -->
+    <path
+        android:fillColor="#B39DDB"
+        android:pathData="M54,24 L84,39 L54,54 L24,39 Z" />
+    <!-- Face esquerda (roxo médio) -->
+    <path
+        android:fillColor="#7E57C2"
+        android:pathData="M24,39 L54,54 L54,86 L24,71 Z" />
+    <!-- Face direita (roxo escuro) -->
+    <path
+        android:fillColor="#5E35B1"
+        android:pathData="M84,39 L54,54 L54,86 L84,71 Z" />
+</vector>
