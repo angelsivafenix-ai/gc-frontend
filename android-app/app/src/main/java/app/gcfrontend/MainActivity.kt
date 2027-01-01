@@ -184,11 +184,41 @@ fun MainScreen() {
         }
     }
 
+    var showSettings by remember { mutableStateOf(false) }
+
+    // ⚙️ Tela de configurações — composição própria (early return mantém
+    // os estados da biblioteca acima intactos entre navegações)
+    if (showSettings) {
+        SettingsScreen(
+            onBack = { showSettings = false },
+            musicOn = musicOn,
+            onToggleMusic = { on ->
+                musicOn = on
+                MusicManager.setEnabled(context, on)
+            },
+            onCheckUpdates = {
+                val r = GitHubUpdate.latestRelease()
+                when {
+                    r == null -> snackbar.showSnackbar("Sem internet ou GitHub indisponível")
+                    GitHubUpdate.isNewer(r.tag) -> {
+                        pendingRelease = r
+                        snackbar.showSnackbar("🆕 ${r.tag} disponível! Veja o banner na biblioteca.")
+                    }
+                    else -> snackbar.showSnackbar("Você está em dia ✓ v${BuildConfig.VERSION_NAME}")
+                }
+            },
+        )
+        return
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("GC Frontend", fontWeight = FontWeight.Bold) },
                 actions = {
+                    IconButton(onClick = { showSettings = true }) {
+                        Text("⚙️", fontSize = 18.sp)
+                    }
                     // 🎵 Trilhas originais — toque: liga/desliga; segure: troca de faixa
                     Box(
                         modifier = Modifier
@@ -367,7 +397,7 @@ fun MainScreen() {
                                 Text(
                                     if (game.copying) "copiando pro app…"
                                     else if (lp == 0L) "GameCube • nunca jogado"
-                                    else "GameCube • jogado ${dateFormat.format(Date(lp))}",
+                                    else "GameCube • jogado ${dateFormat.format(Date(lp))} • ${plays(context, game.name)}x",
                                     fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -444,5 +474,11 @@ private fun lastPlayed(context: Context, name: String): Long =
     libPrefs(context).getLong("last_played_$name", 0L)
 
 private fun markPlayed(context: Context, name: String) {
-    libPrefs(context).edit().putLong("last_played_$name", System.currentTimeMillis()).apply()
+    libPrefs(context).edit()
+        .putLong("last_played_$name", System.currentTimeMillis())
+        .putInt("plays_$name", plays(context, name) + 1)
+        .apply()
 }
+
+private fun plays(context: Context, name: String): Int =
+    libPrefs(context).getInt("plays_$name", 0)

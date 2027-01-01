@@ -41,6 +41,15 @@ object MusicManager {
     fun isEnabled(context: Context): Boolean =
         prefs(context).getBoolean("music_on", true)
 
+    fun volume(context: Context): Float =
+        prefs(context).getFloat("music_volume", 0.5f)
+
+    fun setVolume(context: Context, v: Float) {
+        val clamped = v.coerceIn(0f, 1f)
+        prefs(context).edit().putFloat("music_volume", clamped).apply()
+        player?.setVolume(clamped, clamped)
+    }
+
     fun setEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean("music_on", enabled).apply()
         if (enabled) start(context) else stop()
@@ -60,7 +69,8 @@ object MusicManager {
                 val uri = Uri.parse("android.resource://${context.packageName}/$resId")
                 setDataSource(context, uri)
                 isLooping = true
-                setVolume(0.5f, 0.5f)
+                val vol = volume(context)
+                setVolume(vol, vol)
                 prepare()
                 start()
             }
