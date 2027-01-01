@@ -9,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -28,6 +30,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.dolphinemu.dolphinemu.BuildConfig
 import org.dolphinemu.dolphinemu.activities.EmulationActivity
 import kotlin.math.abs
 import java.io.File
@@ -153,6 +157,19 @@ fun MainScreen() {
         MusicManager.start(context)
     }
 
+    // ── Auto-update via GitHub Releases ─────────────────────────────
+    var pendingRelease by remember { mutableStateOf<GitHubUpdate.Release?>(null) }
+    var updateDismissed by remember { mutableStateOf(false) }
+    var downloadPct by remember { mutableStateOf<Int?>(null) }
+    var downloadedFile by remember { mutableStateOf<File?>(null) }
+
+    LaunchedEffect(Unit) {
+        val r = GitHubUpdate.latestRelease()
+        if (r != null && GitHubUpdate.isNewer(r.tag)) {
+            pendingRelease = r
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -191,11 +208,73 @@ fun MainScreen() {
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                "alpha 0.2 — core do Dolphin plugado via JNI 🚀",
+                "v${BuildConfig.VERSION_NAME} — core do Dolphin plugado via JNI 🚀",
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(12.dp))
+
+            // 🆕 Banner de update — só aparece se o GitHub tiver versão mais nova
+            val release = pendingRelease
+            if (release != null && !updateDismissed) {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("🆕 Atualização disponível: ${release.tag}", fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(4.dp))
+                        val pct = downloadPct
+                        val file = downloadedFile
+                        when {
+                            file != null -> {
+                                Text(
+                                    "Download completo — toque para instalar",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Button(onClick = { GitHubUpdate.installApk(context, file) }) {
+                                    Text("📦 Instalar")
+                                }
+                            }
+                            pct != null -> {
+                                Text(
+                                    "Baixando… $pct%",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                LinearProgressIndicator(
+                                    progress = { pct / 100f },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            else -> {
+                                Text(
+                                    "A versão ${release.tag} está no GitHub.",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(onClick = {
+                                        scope.launch {
+                                            val f = GitHubUpdate.downloadApk(release, context) { p ->
+                                                scope.launch { downloadPct = p }  // callback vem da IO thread
+                                            }
+                                            if (f != null) downloadedFile = f else downloadPct = null
+                                        }
+                                    }) {
+                                        Text("⬇️ Baixar")
+                                    }
+                                    TextButton(onClick = { updateDismissed = true }) {
+                                        Text("Depois")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
 
             if (games.isEmpty()) {
                 Card(Modifier.fillMaxWidth()) {
@@ -271,7 +350,7 @@ fun MainScreen() {
 
             Spacer(Modifier.weight(1f))
             Text(
-                "v0.6 — UI original • core JNI • música própria",
+                "UI original • música própria • auto-update GitHub",
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.align(Alignment.CenterHorizontally),

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Paths do FileProvider próprio (.gcupdates) — só a pasta de updates.
+     Não interfere no FileProvider do Dolphin (nnf_provider_paths vem de library). -->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <files-path name="updates" path="updates/" />
+</paths>
