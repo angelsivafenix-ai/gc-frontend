@@ -1,5 +1,6 @@
 package app.gcfrontend
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -8,7 +9,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -53,6 +57,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.dolphinemu.dolphinemu.BuildConfig
 import org.dolphinemu.dolphinemu.activities.EmulationActivity
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.abs
 import java.io.File
 
@@ -95,7 +102,7 @@ data class GameEntry(
     val copying: Boolean = false,
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun MainScreen() {
     val context = LocalContext.current
@@ -105,14 +112,21 @@ fun MainScreen() {
 
     // Biblioteca persistente: escaneia filesDir/GC/ ao abrir —
     // jogos já copiados reaparecem sozinhos (disco = fonte da verdade)
+    // Ordenação: mais recentes primeiro, depois alfabético
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
             val gcDir = File(context.filesDir, "GC")
             gcDir.listFiles { f -> f.isFile }
-                ?.sortedBy { it.name }
+                ?.sortedWith(
+                    compareByDescending<File> { lastPlayed(context, it.name) }
+                        .thenBy { it.name.lowercase(Locale.getDefault()) }
+                )
                 ?.forEach { f -> games.add(GameEntry(f.name, f.absolutePath)) }
         }
     }
+
+    var pendingDelete by remember { mutableStateOf<GameEntry?>(null) }
+    val dateFormat = remember { SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -175,11 +189,24 @@ fun MainScreen() {
             TopAppBar(
                 title = { Text("GC Frontend", fontWeight = FontWeight.Bold) },
                 actions = {
-                    // 🎵 Trilha "Cube Dreams" — original, sintetizada por nós
-                    IconButton(onClick = {
-                        musicOn = !musicOn
-                        MusicManager.setEnabled(context, musicOn)
-                    }) {
+                    // 🎵 Trilhas originais — toque: liga/desliga; segure: troca de faixa
+                    Box(
+                        modifier = Modifier
+                            .combinedClickable(
+                                onClick = {
+                                    musicOn = !musicOn
+                                    MusicManager.setEnabled(context, musicOn)
+                                },
+                                onLongClick = {
+                                    val idx = MusicManager.cycleTrack(context)
+                                    scope.launch {
+                                        snackbar.showSnackbar("🎵 ${MusicManager.trackName(idx)}")
+                                    }
+                                },
+                            )
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Text(if (musicOn) "🎵" else "🔇", fontSize = 20.sp)
                     }
                 },
@@ -285,7 +312,8 @@ fun MainScreen() {
                             "Toque em \"+ Adicionar jogo\" e escolha um .iso/.gcz da " +
                                 "GameCube (o Twilight Princess da pasta vvv, por exemplo).\n\n" +
                                 "O jogo será copiado pro armazenamento do app e — ao clicar — " +
-                                "abre NA EMULAÇÃO REAL (core Dolphin + JNI).",
+                                "abre NA EMULAÇÃO REAL (core Dolphin + JNI).\n\n" +
+                                "💡 Toque segurado exclui o jogo; segurar o 🎵 troca a trilha.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -295,20 +323,26 @@ fun MainScreen() {
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                        onClick = {
-                            if (game.path != null && (context as? ComponentActivity != null)) {
-                                MusicManager.stop()  //silencia a trilha pro jogo
-                                val intent = Intent(context, EmulationActivity::class.java)
-                                intent.putExtra(
-                                    EmulationActivity.EXTRA_SELECTED_GAMES,
-                                    arrayOf(game.path),
-                                )
-                                context.startActivity(intent)
-                            } else if (game.copying) {
-                                scope.launch { snackbar.showSnackbar("Ainda copiando… ⏳") }
-                            }
-                        },
+                            .padding(vertical = 4.dp)
+                            .combinedClickable(
+                                onClick = {
+                                    if (game.path != null && (context as? ComponentActivity != null)) {
+                                        MusicManager.stop()  // silencia a trilha pro jogo
+                                        markPlayed(context, game.name)
+                                        games.remove(game)
+                                        games.add(0, game)  // mais recente pro topo
+                                        val intent = Intent(context, EmulationActivity::class.java)
+                                        intent.putExtra(
+                                            EmulationActivity.EXTRA_SELECTED_GAMES,
+                                            arrayOf(game.path),
+                                        )
+                                        context.startActivity(intent)
+                                    } else if (game.copying) {
+                                        scope.launch { snackbar.showSnackbar("Ainda copiando… ⏳") }
+                                    }
+                                },
+                                onLongClick = { pendingDelete = game },
+                            ),
                     ) {
                         Column {
                             // Capa procedural: gradiente determinístico pelo nome
@@ -329,9 +363,11 @@ fun MainScreen() {
                             }
                             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                                 Text(game.name, fontWeight = FontWeight.Medium)
+                                val lp = lastPlayed(context, game.name)
                                 Text(
                                     if (game.copying) "copiando pro app…"
-                                    else "GameCube • toque para jogar",
+                                    else if (lp == 0L) "GameCube • nunca jogado"
+                                    else "GameCube • jogado ${dateFormat.format(Date(lp))}",
                                     fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -357,6 +393,33 @@ fun MainScreen() {
             )
         }
     }
+
+    // 🗑️ Confirmação de exclusão (toque longo no jogo)
+    pendingDelete?.let { game ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Excluir jogo?") },
+            text = {
+                Text(
+                    "\"${game.name}\" será removido do app.\n" +
+                        "O arquivo original no seu celular não será afetado."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    game.path?.let { File(it).delete() }
+                    games.removeAll { it.name == game.name && it.path == game.path }
+                    pendingDelete = null
+                    scope.launch { snackbar.showSnackbar("Jogo excluído 🗑️") }
+                }) {
+                    Text("Excluir", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("Cancelar") }
+            },
+        )
+    }
 }
 
 // Paletas de capa no estilo GameCube (roxo/índigo + contrastes)
@@ -372,3 +435,14 @@ private val coverPalettes = listOf(
 /** Cor de capa determinística: mesmo jogo → mesmas cores, sempre. */
 private fun coverColors(name: String): List<Color> =
     coverPalettes[abs(name.hashCode()) % coverPalettes.size]
+
+// ── Stats da biblioteca ("última vez jogado") ───────────────────────
+private fun libPrefs(context: Context) =
+    context.getSharedPreferences("gcfrontend", Context.MODE_PRIVATE)
+
+private fun lastPlayed(context: Context, name: String): Long =
+    libPrefs(context).getLong("last_played_$name", 0L)
+
+private fun markPlayed(context: Context, name: String) {
+    libPrefs(context).edit().putLong("last_played_$name", System.currentTimeMillis()).apply()
+}

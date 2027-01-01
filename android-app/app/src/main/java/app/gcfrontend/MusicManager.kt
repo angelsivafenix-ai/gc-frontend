@@ -17,6 +17,24 @@ object MusicManager {
 
     private var player: MediaPlayer? = null
 
+    /** Trilhas originais (res/raw) — segurar 🎵 no app troca entre elas. */
+    private val tracks = listOf(R.raw.menu_theme, R.raw.menu_theme2)
+
+    fun trackName(index: Int): String =
+        if (index == 0) "Cube Dreams" else "Meia-noite"
+
+    fun trackIndex(context: Context): Int =
+        prefs(context).getInt("track_index", 0).coerceIn(0, tracks.lastIndex)
+
+    /** Troca pra próxima trilha (mantém tocando se tava ligada). */
+    fun cycleTrack(context: Context): Int {
+        val next = (trackIndex(context) + 1) % tracks.size
+        prefs(context).edit().putInt("track_index", next).apply()
+        stop()
+        if (isEnabled(context)) start(context)
+        return next
+    }
+
     private fun prefs(context: Context) =
         context.getSharedPreferences("gcfrontend", Context.MODE_PRIVATE)
 
@@ -38,7 +56,8 @@ object MusicManager {
                         .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                         .build()
                 )
-                val uri = Uri.parse("android.resource://${context.packageName}/${R.raw.menu_theme}")
+                val resId = tracks[trackIndex(context)]
+                val uri = Uri.parse("android.resource://${context.packageName}/$resId")
                 setDataSource(context, uri)
                 isLooping = true
                 setVolume(0.5f, 0.5f)
