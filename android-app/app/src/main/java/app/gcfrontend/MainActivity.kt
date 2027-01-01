@@ -48,6 +48,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -100,6 +102,7 @@ data class GameEntry(
     val name: String,
     val path: String?,   // null enquanto copia
     val copying: Boolean = false,
+    val coverPath: String? = null,  // <base>.cover.png/.jpg ao lado do jogo
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -121,21 +124,28 @@ fun MainScreen() {
                     compareByDescending<File> { lastPlayed(context, it.name) }
                         .thenBy { it.name.lowercase(Locale.getDefault()) }
                 )
-                ?.forEach { f -> games.add(GameEntry(f.name, f.absolutePath)) }
+                ?.forEach { f -> games.add(GameEntry(f.name, f.absolutePath, coverPath = findCover(f))) }
         }
     }
 
     var pendingDelete by remember { mutableStateOf<GameEntry?>(null) }
     val dateFormat = remember { SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()) }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
+    // Seleção MÚLTIPLA: 1º arquivo = jogo; demais .png/.jpg = capas
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
             scope.launch {
+                val gameUri = uris[0]
+                val coverUris = uris.drop(1).filter {
+                    it.toString().endsWith(".png", true) ||
+                        it.toString().endsWith(".jpg", true) ||
+                        it.toString().endsWith(".jpeg", true)
+                }
                 // Nome amigável via SAF
-                val displayName = context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                val displayName = context.contentResolver.query(gameUri, null, null, null, null)?.use { c ->
                     val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                     if (idx >= 0 && c.moveToFirst()) c.getString(idx) else null
-                } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "jogo.gc"
+                } ?: gameUri.lastPathSegment?.substringAfterLast('/') ?: "jogo.gc"
 
                 val safeName = displayName.replace(Regex("[/\\\\:*?\"<>|]"), "_")
                 val gcDir = File(context.filesDir, "GC")
@@ -146,17 +156,32 @@ fun MainScreen() {
 
                 try {
                     withContext(Dispatchers.IO) {
-                        context.contentResolver.openInputStream(uri)?.use { input ->
+                        context.contentResolver.openInputStream(gameUri)?.use { input ->
                             target.outputStream().use { output ->
                                 input.copyTo(output, 1 shl 20) // buffer 1MB
                             }
                         } ?: error("Não foi possível abrir o arquivo")
+
+                        // Capas: convenção do Dolphin — <base>.cover.png/.jpg
+                        val base = safeName.substringBeforeLast('.')
+                        for (uri in coverUris) {
+                            val isJpg = uri.toString().endsWith(".jpg", true) ||
+                                uri.toString().endsWith(".jpeg", true)
+                            val cover = File(gcDir, "$base.cover.${if (isJpg) "jpg" else "png"}")
+                            context.contentResolver.openInputStream(uri)?.use { input ->
+                                cover.outputStream().use { output ->
+                                    input.copyTo(output, 1 shl 20)
+                                }
+                            }
+                        }
                     }
-                    games[entryIndex] = GameEntry(safeName, target.absolutePath)
+                    games[entryIndex] = GameEntry(
+                        safeName, target.absolutePath,
+                        coverPath = findCover(target),
+                    )
                     snackbar.showSnackbar("✓ \"$safeName\" pronto pra jogar!")
                 } catch (e: Exception) {
                     target.delete()
-                    games[entryIndex] = GameEntry(safeName, null)
                     games.removeAt(entryIndex)
                     snackbar.showSnackbar("Erro ao copiar: ${e.message}")
                 }
@@ -340,7 +365,8 @@ fun MainScreen() {
                         Spacer(Modifier.height(6.dp))
                         Text(
                             "Toque em \"+ Adicionar jogo\" e escolha um .iso/.gcz da " +
-                                "GameCube (o Twilight Princess da pasta vvv, por exemplo).\n\n" +
+                                "GameCube (o Twilight Princess da pasta vvv, por exemplo).\n" +
+                                "🎨 Dica: selecione o jogo + a capa (.png/.jpg) juntos!\n\n" +
                                 "O jogo será copiado pro armazenamento do app e — ao clicar — " +
                                 "abre NA EMULAÇÃO REAL (core Dolphin + JNI).\n\n" +
                                 "💡 Toque segurado exclui o jogo; segurar o 🎵 troca a trilha.",
@@ -384,12 +410,24 @@ fun MainScreen() {
                                     .background(Brush.linearGradient(coverColors(game.name))),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(
-                                    game.name.filter { it.isLetterOrDigit() }.take(2).uppercase(),
-                                    fontSize = 30.sp,
-                                    fontWeight = FontWeight.Black,
-                                    color = Color.White.copy(alpha = 0.92f),
-                                )
+                                val cover = game.coverPath
+                                if (cover != null) {
+                                    // Capa real (arquivo <base>.cover.png/.jpg)
+                                    AsyncImage(
+                                        model = File(cover),
+                                        contentDescription = game.name,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                } else {
+                                    // Fallback procedural: gradiente + iniciais
+                                    Text(
+                                        game.name.filter { it.isLetterOrDigit() }.take(2).uppercase(),
+                                        fontSize = 30.sp,
+                                        fontWeight = FontWeight.Black,
+                                        color = Color.White.copy(alpha = 0.92f),
+                                    )
+                                }
                             }
                             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                                 Text(game.name, fontWeight = FontWeight.Medium)
@@ -482,3 +520,14 @@ private fun markPlayed(context: Context, name: String) {
 
 private fun plays(context: Context, name: String): Int =
     libPrefs(context).getInt("plays_$name", 0)
+
+/** Convenção do Dolphin: <base>.cover.png/.jpg ao lado do arquivo do jogo. */
+private fun findCover(gameFile: File): String? {
+    val base = gameFile.name.substringBeforeLast('.')
+    val dir = gameFile.parentFile ?: return null
+    for (ext in listOf("cover.png", "cover.jpg")) {
+        val candidate = File(dir, "$base.$ext")
+        if (candidate.exists()) return candidate.absolutePath
+    }
+    return null
+}
