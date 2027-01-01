@@ -17,6 +17,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.MarginLayoutParams
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.Keep
@@ -35,6 +36,8 @@ import com.google.android.material.slider.Slider
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import org.dolphinemu.dolphinemu.NativeLibrary
+import androidx.compose.ui.platform.ComposeView
+import app.gcfrontend.GameTouchOverlay
 import org.dolphinemu.dolphinemu.R
 import org.dolphinemu.dolphinemu.databinding.ActivityEmulationBinding
 import org.dolphinemu.dolphinemu.databinding.DialogInputAdjustBinding
@@ -221,6 +224,19 @@ class EmulationActivity : AppCompatActivity(), ThemeProvider {
 
         binding = ActivityEmulationBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        // 🕹️ v1.0a: controles touch ORIGINAIS (Compose) por cima do jogo.
+        // O InputOverlay do Dolphin fica GONE (escondido no fragment) —
+        // frameContent fica ABAIXO do frame_menu, então o menu deles continua por cima.
+        val gameOverlay = ComposeView(this)
+        gameOverlay.setContent { GameTouchOverlay() }
+        binding.frameContent.addView(
+            gameOverlay,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            ),
+        )
 
         setInsets()
 

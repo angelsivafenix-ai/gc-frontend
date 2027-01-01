@@ -76,6 +76,11 @@ class EmulationFragment : Fragment(), SurfaceHolder.Callback {
         surfaceView.holder.addCallback(this)
 
         inputOverlay = binding.surfaceInputOverlay
+        // 🕹️ v1.0a: esconde o overlay touch do Dolphin — os controles
+        // ORIGINAIS (Compose, app.gcfrontend.GameTouchOverlay) vão por cima
+        // via EmulationActivity. GONE preserva init/registro nativo;
+        // só desenho e toque dele são desligados.
+        binding.surfaceInputOverlay?.visibility = View.GONE
 
         val doneButton = binding.doneControlConfig
         doneButton?.setOnClickListener { stopConfiguringControls() }
