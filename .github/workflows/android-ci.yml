@@ -21,9 +21,6 @@ jobs:
         java-version: 17
         distribution: 'temurin'
         
-    - name: Setup Android SDK
-      uses: android-actions/setup-android@v3
-      
     - name: Cache Gradle packages
       uses: actions/cache@v4
       with:
@@ -40,6 +37,7 @@ jobs:
     - name: Build with Gradle
       run: |
         cd android-app
+        echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
         ./gradlew assembleDebug --no-daemon --stacktrace
       env:
         GRADLE_OPTS: -Xmx2048m -Dorg.gradle.daemon=false
