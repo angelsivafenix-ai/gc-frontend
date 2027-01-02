@@ -11,7 +11,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material.ripple.rememberRipple
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,12 +24,26 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.MusicOff
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +53,10 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,15 +67,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import coil.compose.AsyncImage
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.dolphinemu.dolphinemu.BuildConfig
@@ -112,19 +136,29 @@ fun MainScreen() {
     val scope = rememberCoroutineScope()
     val games = remember { mutableStateListOf<GameEntry>() }
     val snackbar = remember { SnackbarHostState() }
+    var isLoading by remember { mutableStateOf(true) }
+    var visibleCount by remember { mutableStateOf(0) }
 
     // Biblioteca persistente: escaneia filesDir/GC/ ao abrir —
     // jogos já copiados reaparecem sozinhos (disco = fonte da verdade)
     // Ordenação: mais recentes primeiro, depois alfabético
     LaunchedEffect(Unit) {
+        delay(300) // Pequeno delay para mostrar loading
         withContext(Dispatchers.IO) {
             val gcDir = File(context.filesDir, "GC")
-            gcDir.listFiles { f -> f.isFile }
+            val files = gcDir.listFiles { f -> f.isFile }
                 ?.sortedWith(
                     compareByDescending<File> { lastPlayed(context, it.name) }
                         .thenBy { it.name.lowercase(Locale.getDefault()) }
-                )
-                ?.forEach { f -> games.add(GameEntry(f.name, f.absolutePath, coverPath = findCover(f))) }
+                ) ?: emptyList()
+            
+            games.addAll(files.map { f -> GameEntry(f.name, f.absolutePath, coverPath = findCover(f)) })
+        }
+        isLoading = false
+        // Animação de entrada: mostrar cards um por um
+        for (i in games.indices) {
+            delay(50)
+            visibleCount = i + 1
         }
     }
 
@@ -242,7 +276,7 @@ fun MainScreen() {
                 title = { Text("GC Frontend", fontWeight = FontWeight.Bold) },
                 actions = {
                     IconButton(onClick = { showSettings = true }) {
-                        Text("⚙️", fontSize = 18.sp)
+                        Icon(Icons.Filled.Settings, contentDescription = "Configurações")
                     }
                     // 🎵 Trilhas originais — toque: liga/desliga; segure: troca de faixa
                     Box(
@@ -262,7 +296,10 @@ fun MainScreen() {
                             .padding(horizontal = 12.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(if (musicOn) "🎵" else "🔇", fontSize = 20.sp)
+                        Icon(
+                            if (musicOn) Icons.Filled.MusicNote else Icons.Filled.MusicOff,
+                            contentDescription = if (musicOn) "Música ligada" else "Música desligada"
+                        )
                     }
                 },
             )
@@ -270,8 +307,9 @@ fun MainScreen() {
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { picker.launch(arrayOf("*/*")) },
+                icon = { Icon(Icons.Filled.Add, contentDescription = "Adicionar") },
             ) {
-                Text("+ Adicionar jogo")
+                Text("Adicionar jogo")
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -358,7 +396,35 @@ fun MainScreen() {
                 Spacer(Modifier.height(12.dp))
             }
 
-            if (games.isEmpty()) {
+            // Loading state elegante
+            if (isLoading) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            Icons.Filled.SportsEsports,
+                            contentDescription = "Carregando",
+                            modifier = Modifier.size(48.dp),
+                            tint = GcColors.Accent
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        Text(
+                            "Carregando biblioteca…",
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            } else if (games.isEmpty()) {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(20.dp)) {
                         Text("Nenhum jogo ainda", fontWeight = FontWeight.Bold)
@@ -376,6 +442,14 @@ fun MainScreen() {
                 }
             } else {
                 games.forEachIndexed { index, game ->
+                    AnimatedVisibility(
+                        visible = index < visibleCount,
+                        enter = fadeIn(animationSpec = tween(300)) + 
+                                slideInVertically(
+                                    animationSpec = tween(300),
+                                    initialOffsetY = { it / 4 }
+                                )
+                    ) {
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -399,6 +473,10 @@ fun MainScreen() {
                                 },
                                 onLongClick = { pendingDelete = game },
                             ),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surface
+                        )
                     ) {
                         Column {
                             // Capa procedural: gradiente determinístico pelo nome
@@ -449,6 +527,7 @@ fun MainScreen() {
                             }
                         }
                     }
+                    } // fecha AnimatedVisibility
                 }
             }
 
