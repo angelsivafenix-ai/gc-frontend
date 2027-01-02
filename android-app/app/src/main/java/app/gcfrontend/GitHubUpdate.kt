@@ -28,8 +28,12 @@ import java.net.URL
 object GitHubUpdate {
 
     private const val TAG = "GCUpdate"
+
+    // Usa a LISTA de releases (não /latest!): o endpoint /latest ignora
+    // pre-releases e tem cache travado de 404 no GitHub — a lista é
+    // ordenada da mais nova pra mais antiga e inclui tudo.
     private const val REPO_API =
-        "https://api.github.com/repos/angelsivafenix-ai/gc-frontend/releases/latest"
+        "https://api.github.com/repos/angelsivafenix-ai/gc-frontend/releases?per_page=5"
 
     data class Release(val tag: String, val apkUrl: String, val sizeBytes: Long)
 
@@ -47,17 +51,23 @@ object GitHubUpdate {
                 return@withContext null
             }
             val json = conn.inputStream.bufferedReader().use { it.readText() }
-            val obj = Json.parseToJsonElement(json).jsonObject
-            val tag = obj["tag_name"]?.jsonPrimitive?.content ?: return@withContext null
-            val assets = obj["assets"]?.jsonArray ?: return@withContext null
-            for (asset in assets) {
-                val a = asset.jsonObject
-                val name = a["name"]?.jsonPrimitive?.content ?: continue
-                if (name.endsWith(".apk")) {
-                    val url = a["browser_download_url"]?.jsonPrimitive?.content ?: continue
-                    val size = a["size"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L
-                    Log.i(TAG, "Última release: $tag (${size} bytes)")
-                    return@withContext Release(tag, url, size)
+            val releases = Json.parseToJsonElement(json).jsonArray
+            // Array vem ordenado (mais nova primeiro); pega a 1ª sem draft
+            // que tenha um asset .apk
+            for (element in releases) {
+                val obj = element.jsonObject
+                if (obj["draft"]?.jsonPrimitive?.content?.toBoolean() == true) continue
+                val tag = obj["tag_name"]?.jsonPrimitive?.content ?: continue
+                val assets = obj["assets"]?.jsonArray ?: continue
+                for (asset in assets) {
+                    val a = asset.jsonObject
+                    val name = a["name"]?.jsonPrimitive?.content ?: continue
+                    if (name.endsWith(".apk")) {
+                        val url = a["browser_download_url"]?.jsonPrimitive?.content ?: continue
+                        val size = a["size"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L
+                        Log.i(TAG, "Última release: $tag (${size} bytes)")
+                        return@withContext Release(tag, url, size)
+                    }
                 }
             }
             null
