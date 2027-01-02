@@ -38,8 +38,8 @@ android {
         applicationId = "app.gcfrontend"
         minSdk = 24
         targetSdk = 37
-        versionCode = 12
-        versionName = "1.0a.1-alpha"
+        versionCode = 13
+        versionName = "1.0a.2-alpha"
 
         // Campos que o código do Dolphin lê (About/screen de configs)
         buildConfigField("String", "GIT_HASH", "\"local\"")
