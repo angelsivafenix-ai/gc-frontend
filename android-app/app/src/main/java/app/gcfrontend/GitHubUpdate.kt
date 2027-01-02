@@ -40,6 +40,7 @@ object GitHubUpdate {
     /** Latest release com asset .apk, ou null (offline/erro/sem asset). */
     suspend fun latestRelease(): Release? = withContext(Dispatchers.IO) {
         try {
+            Log.i(TAG, "Verificando atualizações...")
             val conn = (URL(REPO_API).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 10_000
                 readTimeout = 15_000
@@ -51,43 +52,75 @@ object GitHubUpdate {
                 return@withContext null
             }
             val json = conn.inputStream.bufferedReader().use { it.readText() }
+            Log.d(TAG, "Resposta da API: ${json.take(200)}...")
             val releases = Json.parseToJsonElement(json).jsonArray
+            Log.i(TAG, "Releases encontradas: ${releases.size}")
             // Array vem ordenado (mais nova primeiro); pega a 1ª sem draft
             // que tenha um asset .apk
             for (element in releases) {
                 val obj = element.jsonObject
-                if (obj["draft"]?.jsonPrimitive?.content?.toBoolean() == true) continue
+                if (obj["draft"]?.jsonPrimitive?.content?.toBoolean() == true) {
+                    Log.d(TAG, "Pulando draft release")
+                    continue
+                }
                 val tag = obj["tag_name"]?.jsonPrimitive?.content ?: continue
+                Log.d(TAG, "Verificando release: $tag")
                 val assets = obj["assets"]?.jsonArray ?: continue
+                Log.d(TAG, "Assets na release $tag: ${assets.size}")
                 for (asset in assets) {
                     val a = asset.jsonObject
                     val name = a["name"]?.jsonPrimitive?.content ?: continue
+                    Log.d(TAG, "Asset encontrado: $name")
                     if (name.endsWith(".apk")) {
                         val url = a["browser_download_url"]?.jsonPrimitive?.content ?: continue
                         val size = a["size"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L
-                        Log.i(TAG, "Última release: $tag (${size} bytes)")
+                        Log.i(TAG, "✅ Última release: $tag (${size} bytes)")
+                        Log.i(TAG, "URL: $url")
                         return@withContext Release(tag, url, size)
                     }
                 }
             }
+            Log.w(TAG, "Nenhuma release com APK encontrada")
             null
         } catch (e: Exception) {
-            Log.w(TAG, "Checagem falhou: ${e.message}")
+            Log.e(TAG, "❌ Checagem falhou: ${e.message}", e)
             null
         }
     }
 
     /** Compara tag remota ("v0.7-alpha") com a versão local ("0.7-alpha"). */
     fun isNewer(remoteTag: String, localVersion: String = BuildConfig.VERSION_NAME): Boolean {
-        val r = remoteTag.removePrefix("v").substringBefore('-')
-            .split(".").map { it.trim().toIntOrNull() ?: 0 }
+        // Extrai números principais: "v1.0a.2-alpha" -> "1.0a.2" -> [1, 0, 2]
+        val r = remoteTag.removePrefix("v")
+            .substringBefore('-')
+            .split(".")
+            .map { part ->
+                // Pega só os números no início de cada parte: "0a" -> 0, "2" -> 2
+                part.takeWhile { it.isDigit() }.toIntOrNull() ?: 0
+            }
+        
         val l = localVersion.substringBefore('-')
-            .split(".").map { it.trim().toIntOrNull() ?: 0 }
+            .split(".")
+            .map { part ->
+                part.takeWhile { it.isDigit() }.toIntOrNull() ?: 0
+            }
+        
+        Log.d(TAG, "Comparando versões:")
+        Log.d(TAG, "  Remote ($remoteTag): $r")
+        Log.d(TAG, "  Local ($localVersion): $l")
+        
         for (i in 0 until maxOf(r.size, l.size)) {
             val rv = r.getOrElse(i) { 0 }
             val lv = l.getOrElse(i) { 0 }
-            if (rv != lv) return rv > lv
+            Log.d(TAG, "  Posição $i: remote=$rv, local=$lv")
+            if (rv != lv) {
+                val result = rv > lv
+                Log.i(TAG, "  Resultado: $result ($rv ${if (result) ">" else "<="} $lv)")
+                return result
+            }
         }
+        
+        Log.i(TAG, "  Resultado: false (versões iguais)")
         return false
     }
 
